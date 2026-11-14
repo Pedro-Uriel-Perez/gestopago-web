@@ -44,7 +44,7 @@ export default function Pagar() {
       <fieldset className="segmentado" style={{ maxWidth: 420 }}>
         <legend className="sr-only">Tipo de producto</legend>
         <button type="button" aria-pressed={tipo === 'recargas'} onClick={() => cambiarTipo('recargas')}>
-          <IconoCelular tamano={18} /> Recargas
+          <IconoCelular tamano={18} /> Recargas y tarjetas
         </button>
         <button type="button" aria-pressed={tipo === 'servicios'} onClick={() => cambiarTipo('servicios')}>
           <IconoRayo tamano={18} /> Servicios
