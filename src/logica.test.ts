@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest'
+import { clienteIdDelJwt, mensajeDeError } from './api/cliente'
+import { dinero, fechaCorta, importeConSigno } from './formato'
+import {
+  iniciadasDespuesDeLaMia,
+  leerPago,
+  leerProducto,
+  leerReferencia,
+  leerResultado,
+  movimientosConImportes,
+  numeroOculto,
+  permiteContinuar,
+  pideTelefono,
+  precioFijo,
+  resultadoRechazado,
+  seVende,
+  type SesionActiva,
+} from './modelos'
+import { cuerpoRegistro, esMayorDeEdad, validarRegistro, type DatosRegistro } from './validaciones'
+
+describe('formato', () => {
+  it('dinero agrega separador de miles y dos decimales', () => {
+    expect(dinero(1250.5)).toBe('$1,250.50')
+    expect(dinero(0)).toBe('$0.00')
+    expect(dinero(1234567)).toBe('$1,234,567.00')
+  })
+
+  it('importe con signo', () => {
+    expect(importeConSigno(500)).toBe('+$500.00')
+    expect(importeConSigno(-50)).toBe('−$50.00')
+  })
+
+  it('fechaCorta dice Hoy, Ayer o la fecha', () => {
+    const ahora = new Date(2026, 10, 14, 12, 0)
+    expect(fechaCorta(new Date(2026, 10, 14, 10, 42), ahora)).toBe('Hoy · 10:42')
+    expect(fechaCorta(new Date(2026, 10, 13, 18, 5), ahora)).toBe('Ayer · 18:05')
+    expect(fechaCorta(new Date(2026, 10, 3, 9, 15), ahora)).toBe('3 nov · 09:15')
+    expect(fechaCorta(null, ahora)).toBe('')
+  })
+})
+
+describe('modelos', () => {
+  it('calcula el importe de cada movimiento contra el saldo anterior', () => {
+    const lista = movimientosConImportes([
+      { id: 3, monto: 450, tipoMovimiento: 'COMPRA' },
+      { id: 2, monto: 500, tipoMovimiento: 'DEPOSITO' },
+      { id: 1, monto: 0, tipoMovimiento: 'APERTURA' },
+    ])
+    expect(lista.map((m) => m.importe)).toEqual([-50, 500, 0])
+  })
+
+  it('oculta el numero de cuenta salvo los ultimos 4 digitos', () => {
+    expect(numeroOculto('1234564821')).toBe('•••• 4821')
+  })
+
+  it('reglas de producto: recarga, servicio y tipos sin telefono', () => {
+    const recarga = leerProducto({ idProducto: 582, tipoFront: 1, idCatTipoServicio: 2, precio: '10.0' })
+    const servicio = leerProducto({ idProducto: 272, tipoFront: 2, precio: '6.0', categoria: 'Pago de Servicios' })
+    const consulta = leerProducto({ idProducto: 398, tipoFront: 4 })
+    expect(pideTelefono(recarga)).toBe(true)
+    expect(precioFijo(recarga)).toBe(10)
+    expect(pideTelefono(servicio)).toBe(false)
+    expect(precioFijo(servicio)).toBeNull() // en servicios "precio" es la comision
+    expect(servicio.categoria).toBe('Pago de Servicios')
+    expect(pideTelefono(leerProducto({ idProducto: 1, tipoFront: 1, idCatTipoServicio: 10 }))).toBe(false)
+    expect([recarga, servicio, consulta].filter(seVende)).toHaveLength(2)
+  })
+
+  it('un resultado sin autorizacion queda pendiente, nunca exitoso', () => {
+    expect(leerResultado({ numeroAutorizacion: '100', idTransaccion: '9', pagoId: 3 }).estado).toBe('EXITOSO')
+    expect(leerResultado({ codigo: 202, mensaje: 'No fue posible confirmar' }).estado).toBe('PENDIENTE')
+    expect(resultadoRechazado('Saldo insuficiente')).toMatchObject({ estado: 'RECHAZADO', mensaje: 'Saldo insuficiente' })
+  })
+
+  it('lee un pago del historial con su folio y a quien se le pago', () => {
+    const pago = leerPago({ id: 5, telefono: '5512345678', monto: 50, estado: 'RECHAZADO', idTransaccion: '946033922' })
+    expect(pago.estado).toBe('RECHAZADO')
+    expect(pago.idTransaccion).toBe('946033922')
+    expect(leerPago({ id: 1, estado: 'RARO', monto: 1 }).estado).toBe('PENDIENTE')
+  })
+
+  it('solo una referencia invalida impide continuar al pago', () => {
+    expect(permiteContinuar(leerReferencia({ estado: 'VALIDA', mensaje: 'ok' }))).toBe(true)
+    expect(permiteContinuar(leerReferencia({ estado: 'NO_VERIFICABLE', mensaje: 'x' }))).toBe(true)
+    expect(permiteContinuar(leerReferencia({ estado: 'INVALIDA', mensaje: 'x' }))).toBe(false)
+  })
+
+  it('avisa solo de sesiones de otro dispositivo abiertas despues de la mia', () => {
+    const s = (dispositivo: string, minuto: number, actual = false): SesionActiva => ({
+      dispositivo,
+      fechaInicio: new Date(2026, 10, 14, 10, minuto),
+      actual,
+    })
+    expect(iniciadasDespuesDeLaMia([s('MOVIL', 30), s('WEB', 10, true)]).map((x) => x.dispositivo)).toEqual(['MOVIL'])
+    expect(iniciadasDespuesDeLaMia([s('MOVIL', 5), s('WEB', 10, true)])).toEqual([])
+  })
+})
+
+describe('api/cliente', () => {
+  it('toma el clienteId del "sub" del JWT', () => {
+    expect(clienteIdDelJwt('eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIyNSJ9.firma')).toBe(25)
+    expect(clienteIdDelJwt('no-es-un-jwt')).toBeNull()
+  })
+
+  it('muestra los mensajes de validacion del backend uno por linea', () => {
+    expect(mensajeDeError({ codigo: 1, mensaje: 'Datos no validos{curp=La CURP no es valida, rfc=El RFC no es valido}' }, 400))
+      .toBe('La CURP no es valida\nEl RFC no es valido')
+    expect(mensajeDeError({ codigo: 409, mensaje: 'Saldo insuficiente' }, 409)).toBe('Saldo insuficiente')
+    expect(mensajeDeError(null, 500)).toBe('Ocurrió un error (500). Intenta de nuevo.')
+  })
+})
+
+describe('validaciones del registro', () => {
+  const valido: DatosRegistro = {
+    nombre: 'Li', segundoNombre: '', apellidoPaterno: 'Perez', apellidoMaterno: 'Monzon',
+    fechaNacimiento: '2002-05-10', curp: 'PEMP020510HDFRNDA3', rfc: 'PEMP020510K21', sexo: 'M',
+    nacionalidadId: '1', estadoCivil: 'SOLTERO', correoElectronico: 'pedro@correo.com', password: 'contrasena123',
+    confirmarPassword: 'contrasena123', telefonoMovil: '5512345678', telefonoAlternativo: '', ocupacion: 'Estudiante',
+    empresa: 'UTNG', ingresoMensual: '8000', calle: 'Av. Principal', numeroExterior: '10', numeroInterior: '',
+    colonia: 'Centro', municipio: 'Dolores Hidalgo', estado: 'Guanajuato', codigoPostal: '37800', pais: 'Mexico',
+  }
+  const hoy = new Date(2026, 10, 14)
+
+  it('acepta datos validos (nombre de 2 letras incluido)', () => {
+    expect(validarRegistro(valido, hoy)).toEqual({})
+  })
+
+  it('rechaza menores de edad, CURP/RFC mal formados y telefonos incompletos', () => {
+    const errores = validarRegistro(
+      { ...valido, nombre: 'L', fechaNacimiento: '2010-01-01', curp: 'XXX', rfc: 'YYY', telefonoMovil: '55', confirmarPassword: 'otra' },
+      hoy,
+    )
+    expect(Object.keys(errores).sort()).toEqual(['confirmarPassword', 'curp', 'fechaNacimiento', 'nombre', 'rfc', 'telefonoMovil'])
+  })
+
+  it('la mayoria de edad se cumple el dia del cumpleaños 18', () => {
+    expect(esMayorDeEdad('2008-11-14', hoy)).toBe(true)
+    expect(esMayorDeEdad('2008-11-15', hoy)).toBe(false)
+  })
+
+  it('arma el cuerpo de POST /clientes con mayusculas y opcionales en null', () => {
+    const cuerpo = cuerpoRegistro({ ...valido, curp: 'pemp020510hdfrnda3' })
+    expect(cuerpo.curp).toBe('PEMP020510HDFRNDA3')
+    expect(cuerpo.segundoNombre).toBeNull()
+    expect(cuerpo.nacionalidadId).toBe(1)
+    expect(cuerpo.domicilio.numeroInterior).toBeNull()
+  })
+})
