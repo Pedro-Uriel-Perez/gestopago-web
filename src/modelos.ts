@@ -10,13 +10,17 @@ const numero = (valor: unknown): number => {
   const n = Number(valor)
   return Number.isFinite(n) ? n : 0
 }
-const texto = (valor: unknown, porDefecto = ''): string =>
-  valor === null || valor === undefined ? porDefecto : String(valor)
-const textoOpcional = (valor: unknown): string | null =>
-  valor === null || valor === undefined || valor === '' ? null : String(valor)
+/** Solo textos, numeros y booleanos se vuelven texto; cualquier otra cosa cuenta como vacio. */
+const texto = (valor: unknown, porDefecto = ''): string => {
+  if (typeof valor === 'string') return valor
+  if (typeof valor === 'number' || typeof valor === 'boolean') return String(valor)
+  return porDefecto
+}
+const textoOpcional = (valor: unknown): string | null => texto(valor) || null
 const fecha = (valor: unknown): Date | null => {
-  if (!valor) return null
-  const f = new Date(String(valor))
+  const t = texto(valor)
+  if (!t) return null
+  const f = new Date(t)
   return Number.isNaN(f.getTime()) ? null : f
 }
 
@@ -51,9 +55,10 @@ export interface Domicilio {
   pais: string
 }
 
-export const resumenDomicilio = (d: Domicilio): string =>
-  `${d.calle} ${d.numeroExterior}${d.numeroInterior ? ` int. ${d.numeroInterior}` : ''}, ` +
-  `${d.colonia}, ${d.municipio}, ${d.estado}, CP ${d.codigoPostal}`
+export const resumenDomicilio = (d: Domicilio): string => {
+  const interior = d.numeroInterior ? ' int. ' + d.numeroInterior : ''
+  return `${d.calle} ${d.numeroExterior}${interior}, ${d.colonia}, ${d.municipio}, ${d.estado}, CP ${d.codigoPostal}`
+}
 
 export interface Cliente {
   id: number
@@ -68,6 +73,7 @@ export interface Cliente {
   nacionalidad: string | null
   ocupacion: string
   empresa: string
+  rangoIngreso: string | null
   domicilio: Domicilio | null
   cuenta: Cuenta | null
 }
@@ -87,6 +93,7 @@ export const leerCliente = (j: Json): Cliente => {
     nacionalidad: textoOpcional(j.nacionalidad),
     ocupacion: texto(j.ocupacion),
     empresa: texto(j.empresa),
+    rangoIngreso: textoOpcional(j.rangoIngreso),
     domicilio: d
       ? {
           calle: texto(d.calle),
@@ -205,6 +212,65 @@ export const ETIQUETA_ESTADO: Record<EstadoPago, string> = {
 export const leerEstado = (valor: unknown): EstadoPago =>
   valor === 'EXITOSO' || valor === 'RECHAZADO' ? valor : 'PENDIENTE'
 
+/**
+ * Un pago del historial, que tambien es su comprobante (ticket): lo que se le
+ * mando a GestoPago (upc, hora local, dispositivo, unidad) y lo que respondio.
+ */
+export interface Pago {
+  id: number
+  operacionId: string | null
+  concepto: string
+  nombreProducto: string
+  nombreServicio: string
+  logoUrl: string | null
+  telefono: string | null
+  referencia: string | null
+  monto: number
+  comision: string | null
+  estado: EstadoPago
+  idTransaccion: string | null
+  numeroAutorizacion: string | null
+  codigoRespuesta: string | null
+  mensaje: string | null
+  fecha: Date | null
+  upc: string | null
+  horaLocal: string | null
+  dispositivo: string | null
+  unidad: string | null
+  codigoCanje: string | null
+  leyenda: string | null
+  /** Solo en el detalle: cuenta enmascarada y titular. */
+  cuenta: string | null
+  cliente: string | null
+}
+
+export const leerPago = (j: Json): Pago => ({
+  id: numero(j.id),
+  operacionId: textoOpcional(j.operacionId),
+  concepto: texto(j.concepto) || texto(j.nombreProducto),
+  nombreProducto: texto(j.nombreProducto),
+  nombreServicio: texto(j.nombreServicio),
+  logoUrl: textoOpcional(j.logoUrl),
+  telefono: textoOpcional(j.telefono),
+  referencia: textoOpcional(j.referencia),
+  monto: numero(j.monto),
+  comision: textoOpcional(j.comision),
+  estado: leerEstado(j.estado),
+  idTransaccion: textoOpcional(j.idTransaccion),
+  numeroAutorizacion: textoOpcional(j.numeroAutorizacion),
+  codigoRespuesta: textoOpcional(j.codigoRespuesta),
+  mensaje: textoOpcional(j.mensaje),
+  fecha: fecha(j.fecha),
+  upc: textoOpcional(j.upc),
+  horaLocal: textoOpcional(j.horaLocal),
+  dispositivo: textoOpcional(j.dispositivo),
+  unidad: textoOpcional(j.unidad),
+  codigoCanje: textoOpcional(j.codigoCanje),
+  leyenda: textoOpcional(j.leyenda),
+  cuenta: textoOpcional(j.cuenta),
+  cliente: textoOpcional(j.cliente),
+})
+
 export interface CompraResultado {
   estado: EstadoPago
   numeroAutorizacion: string
@@ -212,25 +278,31 @@ export interface CompraResultado {
   saldoRestante: string
   mensaje: string
   pagoId: number | null
+  /** El ticket del pago; null solo si el backend no lo mando. */
+  comprobante: Pago | null
 }
 
 /**
- * Respuesta de POST /compras/confirmar. 200 trae autorizacion (exitoso); un
- * 202 no la trae y queda PENDIENTE: nunca se muestra como exito sin
+ * Respuesta de POST /compras/confirmar: 200 EXITOSO o RECHAZADO, 202
+ * PENDIENTE, siempre con comprobante. Si no viniera "estado", solo cuenta
+ * como exitoso con numero de autorizacion: nunca se muestra un exito sin
  * confirmacion del proveedor.
  */
 export const leerResultado = (j: Json): CompraResultado => {
   const autorizacion = texto(j.numeroAutorizacion)
+  const estado = j.estado === undefined || j.estado === null ? null : leerEstado(j.estado)
   return {
-    estado: autorizacion ? 'EXITOSO' : 'PENDIENTE',
+    estado: estado ?? (autorizacion && autorizacion !== '-1' ? 'EXITOSO' : 'PENDIENTE'),
     numeroAutorizacion: autorizacion,
     idTransaccion: texto(j.idTransaccion),
     saldoRestante: texto(j.saldoRestante),
     mensaje: texto(j.mensaje),
     pagoId: j.pagoId == null ? null : numero(j.pagoId),
+    comprobante: j.comprobante ? leerPago(j.comprobante as Json) : null,
   }
 }
 
+/** Rechazo antes de llegar a GestoPago (ej. saldo insuficiente al confirmar): no hay ticket. */
 export const resultadoRechazado = (mensaje: string): CompraResultado => ({
   estado: 'RECHAZADO',
   numeroAutorizacion: '',
@@ -238,37 +310,16 @@ export const resultadoRechazado = (mensaje: string): CompraResultado => ({
   saldoRestante: '',
   mensaje,
   pagoId: null,
+  comprobante: null,
 })
 
-export interface Pago {
-  id: number
-  nombreProducto: string
-  nombreServicio: string
-  logoUrl: string | null
-  telefono: string | null
-  referencia: string | null
-  monto: number
-  estado: EstadoPago
-  idTransaccion: string | null
-  numeroAutorizacion: string | null
-  mensaje: string | null
-  fecha: Date | null
+/** "20261120183503" -> "20/11/2026 18:35:03" (la hora local que se envio a GestoPago). */
+export const horaLocalLegible = (horaLocal: string | null): string | null => {
+  const partes = horaLocal ? /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(horaLocal) : null
+  if (!partes) return horaLocal
+  const [, a, m, d, h, mi, se] = partes
+  return `${d}/${m}/${a} ${h}:${mi}:${se}`
 }
-
-export const leerPago = (j: Json): Pago => ({
-  id: numero(j.id),
-  nombreProducto: texto(j.nombreProducto),
-  nombreServicio: texto(j.nombreServicio),
-  logoUrl: textoOpcional(j.logoUrl),
-  telefono: textoOpcional(j.telefono),
-  referencia: textoOpcional(j.referencia),
-  monto: numero(j.monto),
-  estado: leerEstado(j.estado),
-  idTransaccion: textoOpcional(j.idTransaccion),
-  numeroAutorizacion: textoOpcional(j.numeroAutorizacion),
-  mensaje: textoOpcional(j.mensaje),
-  fecha: fecha(j.fecha),
-})
 
 /** A quien se le pago: la referencia del recibo o el telefono recargado. */
 export const destinoDePago = (p: Pago): string => p.referencia ?? p.telefono ?? ''
@@ -319,4 +370,43 @@ export const iniciadasDespuesDeLaMia = (sesiones: SesionActiva[]): SesionActiva[
 export interface Nacionalidad {
   id: number
   nombre: string
+}
+
+// ---------- Catalogos del registro ----------
+
+export interface Ocupacion {
+  id: number
+  nombre: string
+}
+
+export interface RangoIngreso {
+  id: number
+  descripcion: string
+}
+
+export interface Colonia {
+  nombre: string
+  tipo: string | null
+}
+
+/** GET /catalogos/codigos-postales/{cp}: estado, municipio y colonias del CP. */
+export interface CodigoPostalInfo {
+  codigoPostal: string
+  estado: string
+  municipio: string
+  colonias: Colonia[]
+}
+
+export const leerCodigoPostal = (j: Json): CodigoPostalInfo => ({
+  codigoPostal: texto(j.codigoPostal),
+  estado: texto(j.estado),
+  municipio: texto(j.municipio),
+  colonias: Array.isArray(j.colonias)
+    ? (j.colonias as Json[]).map((c) => ({ nombre: texto(c.nombre), tipo: textoOpcional(c.tipo) }))
+    : [],
+})
+
+export interface CorreoVerificado {
+  valido: boolean
+  mensaje: string
 }

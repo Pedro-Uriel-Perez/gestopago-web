@@ -1,5 +1,6 @@
 import {
   leerCliente,
+  leerCodigoPostal,
   leerPago,
   leerProducto,
   leerReferencia,
@@ -8,11 +9,15 @@ import {
   movimientosConImportes,
   seVende,
   type Cliente,
+  type CodigoPostalInfo,
   type CompraResultado,
+  type CorreoVerificado,
   type Movimiento,
   type Nacionalidad,
+  type Ocupacion,
   type Pago,
   type Producto,
+  type RangoIngreso,
   type ReferenciaVerificada,
   type SesionActiva,
 } from '../modelos'
@@ -61,6 +66,28 @@ export const api = {
     return peticion<Nacionalidad[]>('/nacionalidades', { conToken: false })
   },
 
+  // ---- Catalogos del registro (publicos) ----
+
+  async obtenerOcupaciones(): Promise<Ocupacion[]> {
+    return peticion<Ocupacion[]>('/catalogos/ocupaciones', { conToken: false })
+  },
+
+  async obtenerRangosIngreso(): Promise<RangoIngreso[]> {
+    return peticion<RangoIngreso[]>('/catalogos/rangos-ingreso', { conToken: false })
+  },
+
+  /** Estado, municipio y colonias del CP (catalogo de Correos de Mexico). 404 si no existe. */
+  async consultarCodigoPostal(codigoPostal: string): Promise<CodigoPostalInfo> {
+    return leerCodigoPostal(
+      await peticion<Json>(`/catalogos/codigos-postales/${encodeURIComponent(codigoPostal)}`, { conToken: false }),
+    )
+  },
+
+  /** Revisa que el dominio del correo exista y reciba correos. */
+  async verificarCorreo(correo: string): Promise<CorreoVerificado> {
+    return peticion<CorreoVerificado>('/validaciones/correo', { metodo: 'POST', cuerpo: { correo }, conToken: false })
+  },
+
   // ---- Cuenta ----
 
   async obtenerMovimientos(numeroCuenta: string): Promise<Movimiento[]> {
@@ -99,7 +126,7 @@ export const api = {
     return json.operacionId
   },
 
-  /** Paso 2: confirma con el PIN y se hace el cobro. */
+  /** Paso 2: confirma con el PIN. Exitoso, rechazado (200) o pendiente (202), siempre con comprobante. */
   async confirmarCompra(operacionId: string, pin: string): Promise<CompraResultado> {
     return leerResultado(
       await peticion<Json>('/compras/confirmar', {

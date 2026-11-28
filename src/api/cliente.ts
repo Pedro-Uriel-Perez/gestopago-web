@@ -13,7 +13,10 @@ export class ApiError extends Error {
     this.sesionExpirada = sesionExpirada
   }
 
-  /** 409 al confirmar un pago = GestoPago (o el saldo) rechazo la operacion. */
+  /**
+   * 409 al confirmar = se rechazo antes de llegar a GestoPago (saldo
+   * insuficiente). Los rechazos de GestoPago llegan como 200 con estado.
+   */
   get operacionRechazada(): boolean {
     return this.status === 409
   }

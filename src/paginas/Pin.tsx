@@ -53,7 +53,9 @@ export default function Pin() {
       mostrarResultado(await api.confirmarCompra(datos.operacionId, pin))
     } catch (error) {
       if (error instanceof ApiError && error.operacionRechazada) {
-        // GestoPago (o el saldo) rechazo el pago: es un resultado, no un error de captura.
+        // El saldo ya no alcanzaba al confirmar (no llego a GestoPago): es un
+        // resultado, no un error de captura. Los rechazos de GestoPago llegan
+        // como respuesta normal, con su comprobante.
         mostrarResultado(resultadoRechazado(error.message))
       } else {
         // PIN incorrecto, operacion vencida, etc.: se queda aqui para corregir.
@@ -94,7 +96,6 @@ export default function Pin() {
             inputMode="numeric"
             autoComplete="one-time-code"
             maxLength={6}
-            autoFocus
             placeholder="••••••"
             value={pin}
             disabled={vencido || enviando}

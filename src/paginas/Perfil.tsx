@@ -43,6 +43,7 @@ export default function Perfil() {
               <Dato etiqueta="RFC" valor={cliente.rfc} />
               {cliente.nacionalidad && <Dato etiqueta="Nacionalidad" valor={cliente.nacionalidad} />}
               <Dato etiqueta="Ocupación" valor={`${cliente.ocupacion} · ${cliente.empresa}`} />
+              {cliente.rangoIngreso && <Dato etiqueta="Ingreso mensual" valor={cliente.rangoIngreso} />}
               {cliente.domicilio && <Dato etiqueta="Domicilio" valor={resumenDomicilio(cliente.domicilio)} />}
             </dl>
             <button type="button" className="boton boton-secundario" onClick={cerrarSesion} disabled={saliendo}>

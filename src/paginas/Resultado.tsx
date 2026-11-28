@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
 import { Dato } from '../componentes/Comunes'
+import { BotonImprimir, Comprobante } from '../componentes/Comprobante'
 import { IconoCheck, IconoCruz, IconoReloj } from '../componentes/Iconos'
 import { dinero } from '../formato'
 import { ETIQUETA_ESTADO, type EstadoPago } from '../modelos'
@@ -28,8 +29,9 @@ const PRESENTACION: Record<EstadoPago, { titulo: string; color: string; icono: R
 }
 
 /**
- * Resultado de la operacion con sus tres casos bien diferenciados. Un pago
- * solo se muestra como exitoso si GestoPago lo confirmo con autorizacion.
+ * Resultado de la operacion con sus tres casos bien diferenciados y su
+ * comprobante (tambien cuando GestoPago la rechaza). Un pago solo se
+ * muestra como exitoso si GestoPago lo confirmo.
  */
 export default function Resultado() {
   const datos = useLocation().state as DatosResultado | null
@@ -41,24 +43,30 @@ export default function Resultado() {
 
   return (
     <div className="pagina pagina-angosta pila" style={{ gap: 24, paddingTop: 48 }}>
-      <div className="circulo-resultado" style={{ background: p.color }}>{p.icono}</div>
-      <div className="centro pila-chica">
-        <h1 role="status">{p.titulo}</h1>
-        <p className="suave">{mensaje}</p>
+      <div className="circulo-resultado no-imprimir" style={{ background: p.color }}>{p.icono}</div>
+      <div className="centro pila-chica no-imprimir">
+        <h1>{p.titulo}</h1>
+        <output className="suave">{mensaje}</output>
         {resultado.estado === 'RECHAZADO' && <p className="suave">No se descontó nada de tu saldo.</p>}
+        {resultado.saldoRestante && <p className="suave">Saldo restante: {dinero(Number(resultado.saldoRestante))}</p>}
       </div>
-      <dl className="tarjeta">
-        <Dato etiqueta="Producto" valor={nombreProducto} />
-        <Dato etiqueta="Monto" valor={dinero(monto)} />
-        <Dato etiqueta="Estado" valor={ETIQUETA_ESTADO[resultado.estado]} />
-        {resultado.idTransaccion && <Dato etiqueta="Folio" valor={resultado.idTransaccion} />}
-        {resultado.numeroAutorizacion && <Dato etiqueta="Autorización" valor={resultado.numeroAutorizacion} />}
-        {resultado.saldoRestante && <Dato etiqueta="Saldo restante" valor={dinero(Number(resultado.saldoRestante))} />}
-      </dl>
-      <div className="dos-columnas">
+      {resultado.comprobante ? (
+        <>
+          <Comprobante pago={resultado.comprobante} />
+          <p className="suave chico centro no-imprimir">También te enviamos este comprobante a tu correo.</p>
+        </>
+      ) : (
+        <dl className="tarjeta">
+          <Dato etiqueta="Producto" valor={nombreProducto} />
+          <Dato etiqueta="Monto" valor={dinero(monto)} />
+          <Dato etiqueta="Estado" valor={ETIQUETA_ESTADO[resultado.estado]} />
+        </dl>
+      )}
+      <div className="dos-columnas no-imprimir">
         <Link to="/historial" className="boton boton-secundario">Ver historial</Link>
         <Link to="/" className="boton boton-primario">Listo</Link>
       </div>
+      {resultado.comprobante && <BotonImprimir />}
     </div>
   )
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { clienteIdDelJwt, mensajeDeError } from './api/cliente'
 import { dinero, fechaCorta, importeConSigno } from './formato'
 import {
+  horaLocalLegible,
   iniciadasDespuesDeLaMia,
   leerPago,
   leerProducto,
@@ -16,7 +17,15 @@ import {
   seVende,
   type SesionActiva,
 } from './modelos'
-import { cuerpoRegistro, esMayorDeEdad, validarRegistro, type DatosRegistro } from './validaciones'
+import {
+  cuerpoRegistro,
+  esMayorDeEdad,
+  esMexico,
+  validarCampo,
+  validarCorreo,
+  validarRegistro,
+  type DatosRegistro,
+} from './validaciones'
 
 describe('formato', () => {
   it('dinero agrega separador de miles y dos decimales', () => {
@@ -69,7 +78,33 @@ describe('modelos', () => {
   it('un resultado sin autorizacion queda pendiente, nunca exitoso', () => {
     expect(leerResultado({ numeroAutorizacion: '100', idTransaccion: '9', pagoId: 3 }).estado).toBe('EXITOSO')
     expect(leerResultado({ codigo: 202, mensaje: 'No fue posible confirmar' }).estado).toBe('PENDIENTE')
+    expect(leerResultado({ numeroAutorizacion: '-1' }).estado).toBe('PENDIENTE')
     expect(resultadoRechazado('Saldo insuficiente')).toMatchObject({ estado: 'RECHAZADO', mensaje: 'Saldo insuficiente' })
+  })
+
+  it('un rechazo de GestoPago llega con su estado y su comprobante', () => {
+    const r = leerResultado({
+      estado: 'RECHAZADO',
+      numeroAutorizacion: '-1',
+      mensaje: 'Origen Valido',
+      pagoId: 8,
+      comprobante: {
+        id: 8, estado: 'RECHAZADO', concepto: 'Recarga de $10.00 Telcel', monto: 10, numeroAutorizacion: '-1',
+        codigoRespuesta: '55', upc: '2ea0b9b14234432', horaLocal: '20261120183503', dispositivo: 'GPS83-TPV-17',
+        unidad: '083', cuenta: '****1804', leyenda: 'Conserva tu comprobante',
+      },
+    })
+    expect(r.estado).toBe('RECHAZADO')
+    expect(r.comprobante).toMatchObject({
+      concepto: 'Recarga de $10.00 Telcel', numeroAutorizacion: '-1', upc: '2ea0b9b14234432',
+      dispositivo: 'GPS83-TPV-17', cuenta: '****1804', codigoCanje: null,
+    })
+  })
+
+  it('muestra la hora local enviada a GestoPago con formato de fecha', () => {
+    expect(horaLocalLegible('20261120183503')).toBe('20/11/2026 18:35:03')
+    expect(horaLocalLegible('raro')).toBe('raro')
+    expect(horaLocalLegible(null)).toBeNull()
   })
 
   it('lee un pago del historial con su folio y a quien se le pago', () => {
@@ -115,22 +150,62 @@ describe('validaciones del registro', () => {
     nombre: 'Li', segundoNombre: '', apellidoPaterno: 'Perez', apellidoMaterno: 'Monzon',
     fechaNacimiento: '2002-05-10', curp: 'PEMP020510HDFRNDA3', rfc: 'PEMP020510K21', sexo: 'M',
     nacionalidadId: '1', estadoCivil: 'SOLTERO', correoElectronico: 'pedro@correo.com', password: 'contrasena123',
-    confirmarPassword: 'contrasena123', telefonoMovil: '5512345678', telefonoAlternativo: '', ocupacion: 'Estudiante',
-    empresa: 'UTNG', ingresoMensual: '8000', calle: 'Av. Principal', numeroExterior: '10', numeroInterior: '',
+    confirmarPassword: 'contrasena123', telefonoMovil: '5512345678', telefonoAlternativo: '', ocupacionId: '24',
+    empresa: 'UTNG', rangoIngresoId: '1', calle: 'Av. Principal', numeroExterior: '10', numeroInterior: '',
     colonia: 'Centro', municipio: 'Dolores Hidalgo', estado: 'Guanajuato', codigoPostal: '37800', pais: 'Mexico',
   }
   const hoy = new Date(2026, 10, 14)
 
   it('acepta datos validos (nombre de 2 letras incluido)', () => {
-    expect(validarRegistro(valido, hoy)).toEqual({})
+    expect(validarRegistro(valido, { hoy })).toEqual({})
   })
 
   it('rechaza menores de edad, CURP/RFC mal formados y telefonos incompletos', () => {
     const errores = validarRegistro(
       { ...valido, nombre: 'L', fechaNacimiento: '2010-01-01', curp: 'XXX', rfc: 'YYY', telefonoMovil: '55', confirmarPassword: 'otra' },
-      hoy,
+      { hoy },
     )
     expect(Object.keys(errores).sort()).toEqual(['confirmarPassword', 'curp', 'fechaNacimiento', 'nombre', 'rfc', 'telefonoMovil'])
+  })
+
+  it('dice en vivo cuanto le falta a cada campo', () => {
+    expect(validarCampo('nombre', { ...valido, nombre: 'L' })).toBe('Te falta 1 letra (mínimo 2)')
+    expect(validarCampo('nombre', { ...valido, nombre: 'L4' })).toBe('Solo letras y espacios, sin números ni símbolos')
+    expect(validarCampo('nombre', { ...valido, nombre: 'A'.repeat(65) })).toBe('Máximo 64 letras (llevas 65)')
+    expect(validarCampo('apellidoPaterno', { ...valido, apellidoPaterno: 'A'.repeat(51) })).toBe('Máximo 50 letras (llevas 51)')
+    expect(validarCampo('segundoNombre', { ...valido, segundoNombre: '' })).toBeNull()
+    expect(validarCampo('calle', { ...valido, calle: 'Av' })).toBe('Te falta 1 carácter (mínimo 3)')
+    expect(validarCampo('calle', { ...valido, calle: 'x'.repeat(64) })).toBe('Máximo 63 caracteres (llevas 64)')
+    expect(validarCampo('codigoPostal', { ...valido, codigoPostal: '378' })).toBe('Te faltan 2 dígitos (mínimo 5)')
+    expect(validarCampo('codigoPostal', { ...valido, codigoPostal: '12345678901' })).toBe('Máximo 10 dígitos (llevas 11)')
+    expect(validarCampo('telefonoMovil', { ...valido, telefonoMovil: '551234567' })).toBe('Te falta 1 dígito (son 10)')
+    expect(validarCampo('curp', { ...valido, curp: 'PEMP02' })).toBe('Te faltan 12 caracteres (son 18)')
+    expect(validarCampo('password', { ...valido, password: 'abc' })).toBe('Te faltan 5 caracteres (mínimo 8)')
+    expect(validarCampo('ocupacionId', { ...valido, ocupacionId: '' })).toBe('Elige tu ocupación')
+    expect(validarCampo('rangoIngresoId', { ...valido, rangoIngresoId: '' })).toBe('Elige tu rango de ingreso')
+  })
+
+  it('el correo debe tener un dominio completo', () => {
+    expect(validarCorreo('pedro')).toContain('Falta la @')
+    expect(validarCorreo('@gmail.com')).toContain('usuario')
+    expect(validarCorreo('pedro@')).toContain('Falta el dominio')
+    expect(validarCorreo('pedro@gmail')).toContain('terminación')
+    expect(validarCorreo('pedro@gmail.c')).toBe('El correo no es válido')
+    expect(validarCorreo('pedro@gmail.com')).toBeNull()
+  })
+
+  it('con catalogo de codigos postales la colonia debe ser de la lista', () => {
+    const colonias = ['Centro Dolores Hidalgo', 'San Cristóbal']
+    expect(validarCampo('colonia', { ...valido, colonia: '' }, { colonias })).toBe('Elige tu colonia')
+    expect(validarCampo('colonia', { ...valido, colonia: 'Inventada' }, { colonias })).toBe('Elige una colonia de la lista')
+    expect(validarCampo('colonia', { ...valido, colonia: 'San Cristóbal' }, { colonias })).toBeNull()
+    expect(validarCampo('colonia', { ...valido, colonia: '' })).toBe('Escribe tu colonia')
+  })
+
+  it('reconoce Mexico escrito de varias formas', () => {
+    expect(esMexico('México')).toBe(true)
+    expect(esMexico('  mexico ')).toBe(true)
+    expect(esMexico('Estados Unidos')).toBe(false)
   })
 
   it('la mayoria de edad se cumple el dia del cumpleaños 18', () => {
@@ -138,11 +213,13 @@ describe('validaciones del registro', () => {
     expect(esMayorDeEdad('2008-11-15', hoy)).toBe(false)
   })
 
-  it('arma el cuerpo de POST /clientes con mayusculas y opcionales en null', () => {
+  it('arma el cuerpo de POST /clientes con mayusculas, ids de catalogo y opcionales en null', () => {
     const cuerpo = cuerpoRegistro({ ...valido, curp: 'pemp020510hdfrnda3' })
     expect(cuerpo.curp).toBe('PEMP020510HDFRNDA3')
     expect(cuerpo.segundoNombre).toBeNull()
     expect(cuerpo.nacionalidadId).toBe(1)
+    expect(cuerpo.ocupacionId).toBe(24)
+    expect(cuerpo.rangoIngresoId).toBe(1)
     expect(cuerpo.domicilio.numeroInterior).toBeNull()
   })
 })

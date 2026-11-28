@@ -90,6 +90,8 @@ a:hover { color: #e2fa9f; }
 .campo-con-boton button { position: absolute; right: 3px; top: 3px; border: none; background: none; }
 fieldset { border: none; margin: 0; padding: 0; min-width: 0; }
 legend { font-family: var(--fuente-titulo); font-size: 18px; font-weight: 600; margin-bottom: 14px; padding: 0; }
+.campo legend.etiqueta-campo { font: 500 13px var(--fuente); color: var(--texto-suave); margin-bottom: 6px; }
+output { display: block; }
 
 .segmentado { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--borde); border-radius: 999px; overflow: hidden; }
 .segmentado button {
@@ -204,3 +206,19 @@ dialog img { max-width: 100%; border-radius: 12px; }
 .circulo-resultado { width: 88px; height: 88px; border-radius: 50%; display: grid; place-items: center; margin: 0 auto; color: var(--sobre-acento); }
 .pin-input { font-family: var(--fuente-titulo); font-size: 30px !important; letter-spacing: 14px; text-align: center; height: 64px !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); border: 0; }
+
+/* ---------- Comprobante ---------- */
+.comprobante { display: flex; flex-direction: column; gap: 16px; padding: 20px; }
+.comprobante-datos { margin: 0; border-top: 1px dashed var(--borde); padding-top: 8px; }
+.comprobante-datos .dato dd { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 14px; }
+.comprobante-leyenda { margin: 0; padding-top: 12px; border-top: 1px solid var(--borde); }
+
+/* Al imprimir (o guardar como PDF) solo sale el comprobante, en blanco y negro. */
+@media print {
+  .menu-lateral, .menu-inferior, .no-imprimir { display: none !important; }
+  body, .contenido, .app { background: #fff !important; color: #000 !important; }
+  .pagina { padding: 0; max-width: none; }
+  .comprobante { background: #fff; color: #000; border: 1px solid #999; }
+  .comprobante .suave, .comprobante dt { color: #333 !important; }
+  .comprobante .estado { color: #000 !important; }
+}
