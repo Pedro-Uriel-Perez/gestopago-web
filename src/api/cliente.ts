@@ -29,7 +29,7 @@ export class ApiError extends Error {
 // ademas cierra la sesion a los 5 minutos sin actividad.
 
 const CLAVE_TOKEN = 'gestopago.token'
-const escuchasDeExpiracion = new Set<() => void>()
+const escuchasDeExpiracion = new Set<(motivo: string) => void>()
 
 export const sesion = {
   get token(): string | null {
@@ -45,8 +45,8 @@ export const sesion = {
   cerrar() {
     sessionStorage.removeItem(CLAVE_TOKEN)
   },
-  /** Avisa cuando el backend rechaza el token (para regresar al login). */
-  alExpirar(escucha: () => void): () => void {
+  /** Avisa cuando el backend rechaza el token (para regresar al login con el motivo). */
+  alExpirar(escucha: (motivo: string) => void): () => void {
     escuchasDeExpiracion.add(escucha)
     return () => escuchasDeExpiracion.delete(escucha)
   },
@@ -86,8 +86,20 @@ export const mensajeDeError = (cuerpo: unknown, status: number): string => {
   return mensaje
 }
 
+/**
+ * El backend dice por que se cerro la sesion: otro inicio de sesion (solo se
+ * permite una a la vez), inactividad o simplemente vencio.
+ */
+export const motivoDeCierre = (mensaje: string): string => {
+  if (mensaje.includes('otro dispositivo')) {
+    return 'Se inició sesión con tu cuenta en otro dispositivo, por eso se cerró aquí. Solo puede haber una sesión a la vez.'
+  }
+  if (mensaje.includes('inactividad')) return 'Tu sesión se cerró por inactividad. Inicia sesión de nuevo.'
+  return 'Tu sesión expiró. Inicia sesión de nuevo.'
+}
+
 interface Opciones {
-  metodo?: 'GET' | 'POST'
+  metodo?: 'GET' | 'POST' | 'PUT'
   cuerpo?: unknown
   conToken?: boolean
 }
@@ -126,8 +138,9 @@ export async function peticion<T = unknown>(ruta: string, { metodo = 'GET', cuer
   // significa que la sesion ya no sirve.
   if (respuesta.status === 401 && mensaje.startsWith('Token invalido')) {
     sesion.cerrar()
-    escuchasDeExpiracion.forEach((escucha) => escucha())
-    throw new ApiError('Tu sesión expiró. Inicia sesión de nuevo.', 401, true)
+    const motivo = motivoDeCierre(mensaje)
+    escuchasDeExpiracion.forEach((escucha) => escucha(motivo))
+    throw new ApiError(motivo, 401, true)
   }
   throw new ApiError(mensajeDeError(json, respuesta.status), respuesta.status)
 }

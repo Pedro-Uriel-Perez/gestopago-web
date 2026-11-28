@@ -222,3 +222,11 @@ dialog img { max-width: 100%; border-radius: 12px; }
   .comprobante .suave, .comprobante dt { color: #333 !important; }
   .comprobante .estado { color: #000 !important; }
 }
+
+/* ---------- Registro por pasos y app de autenticacion ---------- */
+.avance { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.avance span { height: 6px; border-radius: 999px; background: var(--superficie-alta); }
+.avance span.hecho { background: var(--acento); }
+.pasos-instrucciones { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.qr-2fa { width: 220px; height: 220px; align-self: center; background: #fff; border-radius: 16px; padding: 8px; }
+.clave-2fa { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 17px; letter-spacing: 1px; overflow-wrap: anywhere; }

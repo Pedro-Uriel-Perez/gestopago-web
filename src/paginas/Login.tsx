@@ -1,9 +1,11 @@
 import { useEffect, useState, type SubmitEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../api/servicios'
+import { PasoAutenticador } from '../componentes/Autenticador'
 import { GiradorEnBoton, Marca } from '../componentes/Comunes'
 import { IconoOjo, IconoOjoTachado } from '../componentes/Iconos'
 import { useAvisos } from '../contexto/useAvisos'
+import type { PasoLogin } from '../modelos'
 
 const CORREO_VALIDO = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 
@@ -16,6 +18,8 @@ export default function Login() {
   const [verPassword, setVerPassword] = useState(false)
   const [errores, setErrores] = useState<{ correo?: string; password?: string }>({})
   const [cargando, setCargando] = useState(false)
+  /** Despues de la contrasena: falta el codigo de la app (o conectarla). */
+  const [segundoPaso, setSegundoPaso] = useState<PasoLogin | null>(null)
 
   const estado = ubicacion.state as { mensaje?: string; desde?: string } | null
   useEffect(() => {
@@ -33,13 +37,33 @@ export default function Login() {
 
     setCargando(true)
     try {
-      await api.iniciarSesion(correo.trim(), password)
-      void navegar(estado?.desde ?? '/', { replace: true })
+      setSegundoPaso(await api.iniciarSesion(correo.trim(), password))
     } catch (error) {
       mostrarError(error)
     } finally {
       setCargando(false)
     }
+  }
+
+  if (segundoPaso) {
+    return (
+      <div className="pantalla-centrada">
+        <div className="contenedor-angosto pila">
+          <Marca />
+          <PasoAutenticador
+            paso={segundoPaso}
+            alTerminar={() => void navegar(estado?.desde ?? '/', { replace: true })}
+            alVencer={(mensaje) => {
+              setSegundoPaso(null)
+              avisar(mensaje)
+            }}
+          />
+          <button type="button" className="boton-texto" onClick={() => setSegundoPaso(null)}>
+            Usar otra cuenta
+          </button>
+        </div>
+      </div>
+    )
   }
 
   return (

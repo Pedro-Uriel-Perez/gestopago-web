@@ -68,11 +68,14 @@ export interface Cliente {
   apellidoMaterno: string
   correoElectronico: string
   telefonoMovil: string
+  telefonoAlternativo: string | null
   curp: string
   rfc: string
   nacionalidad: string | null
+  ocupacionId: number | null
   ocupacion: string
   empresa: string
+  rangoIngresoId: number | null
   rangoIngreso: string | null
   domicilio: Domicilio | null
   cuenta: Cuenta | null
@@ -88,11 +91,14 @@ export const leerCliente = (j: Json): Cliente => {
     apellidoMaterno: texto(j.apellidoMaterno),
     correoElectronico: texto(j.correoElectronico),
     telefonoMovil: texto(j.telefonoMovil),
+    telefonoAlternativo: textoOpcional(j.telefonoAlternativo),
     curp: texto(j.curp),
     rfc: texto(j.rfc),
     nacionalidad: textoOpcional(j.nacionalidad),
+    ocupacionId: j.ocupacionId == null ? null : numero(j.ocupacionId),
     ocupacion: texto(j.ocupacion),
     empresa: texto(j.empresa),
+    rangoIngresoId: j.rangoIngresoId == null ? null : numero(j.rangoIngresoId),
     rangoIngreso: textoOpcional(j.rangoIngreso),
     domicilio: d
       ? {
@@ -357,15 +363,30 @@ export const leerSesion = (j: Json): SesionActiva => ({
   actual: j.actual === true,
 })
 
-export const nombreDispositivo = (dispositivo: string): string =>
-  dispositivo === 'MOVIL' ? 'la aplicación móvil' : 'la plataforma web'
+// ---------- Inicio de sesion en dos pasos ----------
 
-/** Sesiones de OTRO dispositivo abiertas despues de la mia: las que ameritan aviso. */
-export const iniciadasDespuesDeLaMia = (sesiones: SesionActiva[]): SesionActiva[] => {
-  const miInicio = sesiones.find((s) => s.actual)?.fechaInicio
-  if (!miInicio) return []
-  return sesiones.filter((s) => !s.actual && s.fechaInicio !== null && s.fechaInicio > miInicio)
+/**
+ * Respuesta de POST /login: CODIGO_2FA (falta el codigo de la app),
+ * CONFIGURAR_2FA (primera vez: trae el QR para conectar la app) o LISTO.
+ */
+export interface PasoLogin {
+  paso: 'CODIGO_2FA' | 'CONFIGURAR_2FA' | 'LISTO'
+  tokenTemporal: string
+  qr: string | null
+  secreto: string | null
+  uriOtpauth: string | null
 }
+
+export const leerPasoLogin = (j: Json): PasoLogin => ({
+  paso: j.paso === 'CONFIGURAR_2FA' || j.paso === 'LISTO' ? j.paso : 'CODIGO_2FA',
+  tokenTemporal: texto(j.tokenTemporal),
+  qr: textoOpcional(j.qr),
+  secreto: textoOpcional(j.secreto),
+  uriOtpauth: textoOpcional(j.uriOtpauth),
+})
+
+/** "JBSWY3DPEHPK3PXP" -> "JBSW Y3DP EHPK 3PXP" para escribirla a mano. */
+export const secretoLegible = (secreto: string): string => secreto.replace(/(.{4})(?=.)/g, '$1 ')
 
 export interface Nacionalidad {
   id: number

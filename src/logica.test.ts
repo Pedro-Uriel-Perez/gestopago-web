@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { clienteIdDelJwt, mensajeDeError } from './api/cliente'
+import { clienteIdDelJwt, mensajeDeError, motivoDeCierre } from './api/cliente'
+import { completarCon, curpCoincide, inicioCurp, inicioRfc, rfcCoincide, type DatosIdentidad } from './curp'
 import { dinero, fechaCorta, importeConSigno } from './formato'
 import {
   horaLocalLegible,
-  iniciadasDespuesDeLaMia,
+  leerPasoLogin,
   leerPago,
   leerProducto,
   leerReferencia,
@@ -14,8 +15,8 @@ import {
   pideTelefono,
   precioFijo,
   resultadoRechazado,
+  secretoLegible,
   seVende,
-  type SesionActiva,
 } from './modelos'
 import {
   cuerpoRegistro,
@@ -120,14 +121,12 @@ describe('modelos', () => {
     expect(permiteContinuar(leerReferencia({ estado: 'INVALIDA', mensaje: 'x' }))).toBe(false)
   })
 
-  it('avisa solo de sesiones de otro dispositivo abiertas despues de la mia', () => {
-    const s = (dispositivo: string, minuto: number, actual = false): SesionActiva => ({
-      dispositivo,
-      fechaInicio: new Date(2026, 10, 14, 10, minuto),
-      actual,
-    })
-    expect(iniciadasDespuesDeLaMia([s('MOVIL', 30), s('WEB', 10, true)]).map((x) => x.dispositivo)).toEqual(['MOVIL'])
-    expect(iniciadasDespuesDeLaMia([s('MOVIL', 5), s('WEB', 10, true)])).toEqual([])
+  it('lee el primer paso del inicio de sesion con el QR para conectar la app', () => {
+    const paso = leerPasoLogin({ paso: 'CONFIGURAR_2FA', tokenTemporal: 't', qr: 'data:image/png;base64,x', secreto: 'JBSWY3DPEHPK3PXP' })
+    expect(paso.paso).toBe('CONFIGURAR_2FA')
+    expect(paso.uriOtpauth).toBeNull()
+    expect(leerPasoLogin({ paso: 'RARO', tokenTemporal: 't' }).paso).toBe('CODIGO_2FA')
+    expect(secretoLegible('JBSWY3DPEHPK3PXP')).toBe('JBSW Y3DP EHPK 3PXP')
   })
 })
 
@@ -143,12 +142,19 @@ describe('api/cliente', () => {
     expect(mensajeDeError({ codigo: 409, mensaje: 'Saldo insuficiente' }, 409)).toBe('Saldo insuficiente')
     expect(mensajeDeError(null, 500)).toBe('Ocurrió un error (500). Intenta de nuevo.')
   })
+
+  it('explica por que se cerro la sesion', () => {
+    expect(motivoDeCierre('Token invalido: tu sesion se cerro porque se inicio sesion en otro dispositivo'))
+      .toContain('otro dispositivo')
+    expect(motivoDeCierre('Token invalido: tu sesion se cerro por inactividad')).toContain('inactividad')
+    expect(motivoDeCierre('Token invalido, ausente o sesion expirada')).toContain('expiró')
+  })
 })
 
 describe('validaciones del registro', () => {
   const valido: DatosRegistro = {
     nombre: 'Li', segundoNombre: '', apellidoPaterno: 'Perez', apellidoMaterno: 'Monzon',
-    fechaNacimiento: '2002-05-10', curp: 'PEMP020510HDFRNDA3', rfc: 'PEMP020510K21', sexo: 'M',
+    fechaNacimiento: '2002-05-10', curp: 'PEMP020510HDFRNDA3', rfc: 'PEMP020510K21', sexo: 'M', entidadNacimiento: 'DF',
     nacionalidadId: '1', estadoCivil: 'SOLTERO', correoElectronico: 'pedro@correo.com', password: 'contrasena123',
     confirmarPassword: 'contrasena123', telefonoMovil: '5512345678', telefonoAlternativo: '', ocupacionId: '24',
     empresa: 'UTNG', rangoIngresoId: '1', calle: 'Av. Principal', numeroExterior: '10', numeroInterior: '',
@@ -202,6 +208,14 @@ describe('validaciones del registro', () => {
     expect(validarCampo('colonia', { ...valido, colonia: '' })).toBe('Escribe tu colonia')
   })
 
+  it('la CURP y el RFC deben coincidir con la fecha, el sexo y el lugar de nacimiento', () => {
+    expect(validarCampo('curp', { ...valido, sexo: 'F' })).toContain('sexo')
+    expect(validarCampo('curp', { ...valido, entidadNacimiento: 'GT' })).toContain('entidad')
+    expect(validarCampo('curp', { ...valido, fechaNacimiento: '2002-05-11' })).toContain('fecha')
+    expect(validarCampo('rfc', { ...valido, fechaNacimiento: '2002-05-11' })).toContain('fecha')
+    expect(validarCampo('entidadNacimiento', { ...valido, entidadNacimiento: '' })).toBe('Elige dónde naciste')
+  })
+
   it('reconoce Mexico escrito de varias formas', () => {
     expect(esMexico('México')).toBe(true)
     expect(esMexico('  mexico ')).toBe(true)
@@ -221,5 +235,46 @@ describe('validaciones del registro', () => {
     expect(cuerpo.ocupacionId).toBe(24)
     expect(cuerpo.rangoIngresoId).toBe(1)
     expect(cuerpo.domicilio.numeroInterior).toBeNull()
+  })
+})
+
+describe('CURP y RFC calculados', () => {
+  const pedro: DatosIdentidad = {
+    nombre: 'Pedro', segundoNombre: 'Uriel', apellidoPaterno: 'Pérez', apellidoMaterno: 'Monzón',
+    fechaNacimiento: '2002-05-10', sexo: 'M', entidadNacimiento: 'GT',
+  }
+
+  it('arma los primeros 16 de la CURP y los primeros 10 del RFC', () => {
+    expect(inicioCurp(pedro)).toBe('PEMP020510HGTRND')
+    expect(inicioRfc(pedro)).toBe('PEMP020510')
+  })
+
+  it('usa el segundo nombre si el primero es Maria o Jose, y cambia la Ñ por X', () => {
+    const maria = { ...pedro, nombre: 'María', segundoNombre: 'José', apellidoPaterno: 'López', apellidoMaterno: 'Núñez',
+      fechaNacimiento: '1999-12-31', sexo: 'F', entidadNacimiento: 'DF' }
+    expect(inicioCurp(maria)).toBe('LONJ991231MDFPXS')
+  })
+
+  it('ignora particulas de apellidos compuestos y evita palabras altisonantes', () => {
+    expect(inicioCurp({ ...pedro, apellidoPaterno: 'de la Cruz' })?.slice(0, 2)).toBe('CU')
+    expect(inicioRfc({ ...pedro, apellidoPaterno: 'Casas', apellidoMaterno: 'Cruz', nombre: 'Ana', segundoNombre: '' }))
+      .toBe('CXCA020510')
+  })
+
+  it('sin datos suficientes no inventa nada', () => {
+    expect(inicioCurp({ ...pedro, entidadNacimiento: '' })).toBeNull()
+    expect(inicioRfc({ ...pedro, fechaNacimiento: '' })).toBeNull()
+  })
+
+  it('conserva la homoclave que el cliente ya habia escrito', () => {
+    expect(completarCon('', 'PEMP020510HGTRND')).toBe('PEMP020510HGTRND')
+    expect(completarCon('XXXX000000HDFXXXA3', 'PEMP020510HGTRND')).toBe('PEMP020510HGTRNDA3')
+    expect(completarCon('ABC', null)).toBe('ABC')
+  })
+
+  it('revisa que coincidan con los datos', () => {
+    expect(curpCoincide('PEMP020510HGTRNDA3', pedro)).toBeNull()
+    expect(rfcCoincide('PEMP020510K21', pedro)).toBeNull()
+    expect(rfcCoincide('PEM020510K21', pedro)).toBeNull()
   })
 })

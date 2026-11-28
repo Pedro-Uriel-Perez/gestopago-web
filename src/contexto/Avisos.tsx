@@ -20,8 +20,8 @@ export const ProveedorAvisos = ({ children }: { children: ReactNode }) => {
 
   useEffect(
     () =>
-      sesion.alExpirar(() => {
-        void navegar('/login', { replace: true, state: { mensaje: 'Tu sesión expiró. Inicia sesión de nuevo.' } })
+      sesion.alExpirar((motivo) => {
+        void navegar('/login', { replace: true, state: { mensaje: motivo } })
       }),
     [navegar],
   )

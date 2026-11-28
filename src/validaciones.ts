@@ -1,13 +1,14 @@
 /**
- * Validaciones del formulario de registro: las mismas reglas que pide el
- * backend (ClienteRequest), campo por campo, para avisar mientras el cliente
+ * Validaciones del formulario de registro y del perfil: las mismas reglas
+ * que pide el backend, campo por campo, para avisar mientras el cliente
  * escribe que le falta o que esta mal.
  */
+import { curpCoincide, rfcCoincide } from './curp'
 
 /** Forma de la CURP; el mes, el dia y la clave de estado se revisan aparte (esCurpValida). */
 const FORMA_CURP = /^[A-Z][AEIOU][A-Z]{2}\d{6}[HM][A-Z]{2}[B-DF-HJ-NP-TV-Z]{3}[A-Z\d]\d$/
 const ESTADOS_CURP = new Set(
-  'AS BC BS CC CL CM CS CH DF DG GT GR HG JC MC MN MS NT NL OC PL QO QR SP SL SR TC TL TS VZ YN ZS NE'.split(' '),
+  'AS BC BS CC CL CM CS CH DF DG GT GR HG JC MC MN MS NT NL OC PL QT QO QR SP SL SR TC TL TS VZ YN ZS NE'.split(' '),
 )
 
 /** Las mismas reglas que PatronesValidacion.CURP del backend. */
@@ -34,17 +35,30 @@ export const LIMITES = {
 
 export type Errores = Record<string, string>
 
-export interface DatosRegistro {
+export interface DatosDomicilio {
+  pais: string
+  codigoPostal: string
+  colonia: string
+  municipio: string
+  estado: string
+  calle: string
+  numeroExterior: string
+  numeroInterior: string
+}
+
+export interface DatosRegistro extends DatosDomicilio {
   nombre: string
   segundoNombre: string
   apellidoPaterno: string
   apellidoMaterno: string
   fechaNacimiento: string
-  curp: string
-  rfc: string
   sexo: string
+  /** Solo sirve para armar la CURP; no se manda al backend. */
+  entidadNacimiento: string
   nacionalidadId: string
   estadoCivil: string
+  curp: string
+  rfc: string
   correoElectronico: string
   password: string
   confirmarPassword: string
@@ -53,17 +67,29 @@ export interface DatosRegistro {
   ocupacionId: string
   empresa: string
   rangoIngresoId: string
-  calle: string
-  numeroExterior: string
-  numeroInterior: string
-  colonia: string
-  municipio: string
-  estado: string
-  codigoPostal: string
-  pais: string
 }
 
 export type Campo = keyof DatosRegistro
+export type CampoDomicilio = keyof DatosDomicilio
+
+/** Los pasos del registro y los campos de cada uno, en el orden en que aparecen. */
+export const PASOS_REGISTRO: { titulo: string; campos: Campo[] }[] = [
+  {
+    titulo: 'Datos personales',
+    campos: ['nombre', 'segundoNombre', 'apellidoPaterno', 'apellidoMaterno', 'fechaNacimiento', 'sexo',
+      'entidadNacimiento', 'nacionalidadId', 'estadoCivil'],
+  },
+  { titulo: 'CURP y RFC', campos: ['curp', 'rfc'] },
+  {
+    titulo: 'Contacto y contraseña',
+    campos: ['correoElectronico', 'telefonoMovil', 'telefonoAlternativo', 'password', 'confirmarPassword'],
+  },
+  { titulo: 'Empleo', campos: ['ocupacionId', 'empresa', 'rangoIngresoId'] },
+  {
+    titulo: 'Domicilio',
+    campos: ['pais', 'codigoPostal', 'colonia', 'municipio', 'estado', 'calle', 'numeroExterior', 'numeroInterior'],
+  },
+]
 
 /**
  * Lo que el formulario sabe del codigo postal escrito: si hay catalogo, la
@@ -115,18 +141,20 @@ const validarFecha = (fecha: string, hoy: Date): string | null => {
   return null
 }
 
-const validarCurp = (valor: string): string | null => {
-  const v = valor.trim().toUpperCase()
+const validarCurp = (d: DatosRegistro): string | null => {
+  const v = d.curp.trim().toUpperCase()
   if (!v) return 'Escribe tu CURP'
   if (v.length < 18) return `${faltan(18 - v.length, 'carácter')} (son 18)`
-  return esCurpValida(v) ? null : 'La CURP no tiene un formato válido'
+  if (!esCurpValida(v)) return 'La CURP no tiene un formato válido'
+  return curpCoincide(v, d)
 }
 
-const validarRfc = (valor: string): string | null => {
-  const v = valor.trim().toUpperCase()
+const validarRfc = (d: DatosRegistro): string | null => {
+  const v = d.rfc.trim().toUpperCase()
   if (!v) return 'Escribe tu RFC'
   if (v.length < 12) return `${faltan(12 - v.length, 'carácter')} (son 12 o 13)`
-  return RFC.test(v) ? null : 'El RFC no tiene un formato válido'
+  if (!RFC.test(v)) return 'El RFC no tiene un formato válido'
+  return rfcCoincide(v, d)
 }
 
 /** Formato del correo, con el detalle de lo que falta. */
@@ -143,10 +171,10 @@ export const validarCorreo = (valor: string): string | null => {
   return CORREO.test(v) ? null : 'El correo no es válido'
 }
 
-const validarCodigoPostal = (valor: string): string | null => {
-  if (!valor) return 'Escribe tu código postal'
-  return longitud(valor, LIMITES.codigoPostal, 'dígito')
-}
+export const validarPassword = (valor: string): string | null =>
+  valor ? longitud(valor, LIMITES.password, 'carácter') : 'Escribe una contraseña'
+
+export const validarTelefono = (valor: string, opcional = false): string | null => digitosExactos(valor, 10, opcional)
 
 const validarColonia = (valor: string, colonias: string[] | null | undefined): string | null => {
   if (!valor.trim()) return colonias ? 'Elige tu colonia' : 'Escribe tu colonia'
@@ -156,35 +184,41 @@ const validarColonia = (valor: string, colonias: string[] | null | undefined): s
 
 const obligatorio = (valor: string, mensaje: string): string | null => (valor.trim() ? null : mensaje)
 
+type ReglaDomicilio = (d: DatosDomicilio, c: Required<ContextoRegistro>) => string | null
 type Regla = (d: DatosRegistro, c: Required<ContextoRegistro>) => string | null
 
+const REGLAS_DOMICILIO: Record<CampoDomicilio, ReglaDomicilio> = {
+  pais: (d) => obligatorio(d.pais, 'Escribe el país'),
+  codigoPostal: (d) => (d.codigoPostal ? longitud(d.codigoPostal, LIMITES.codigoPostal, 'dígito') : 'Escribe tu código postal'),
+  colonia: (d, c) => validarColonia(d.colonia, c.colonias),
+  municipio: (d) => obligatorio(d.municipio, 'Escribe el municipio o alcaldía'),
+  estado: (d) => obligatorio(d.estado, 'Escribe el estado'),
+  calle: (d) => (d.calle.trim() ? longitud(d.calle.trim(), LIMITES.calle, 'carácter') : 'Escribe la calle'),
+  numeroExterior: (d) => obligatorio(d.numeroExterior, 'Obligatorio'),
+  numeroInterior: () => null,
+}
+
 const REGLAS: Record<Campo, Regla> = {
+  ...REGLAS_DOMICILIO,
   nombre: (d) => nombrePropio(d.nombre, 'nombre', LIMITES.nombre),
   segundoNombre: (d) => nombrePropio(d.segundoNombre, 'segundo nombre', LIMITES.nombre, true),
   apellidoPaterno: (d) => nombrePropio(d.apellidoPaterno, 'apellido paterno', LIMITES.apellido),
   apellidoMaterno: (d) => nombrePropio(d.apellidoMaterno, 'apellido materno', LIMITES.apellido),
   fechaNacimiento: (d, c) => validarFecha(d.fechaNacimiento, c.hoy),
-  curp: (d) => validarCurp(d.curp),
-  rfc: (d) => validarRfc(d.rfc),
   sexo: (d) => (d.sexo === 'M' || d.sexo === 'F' ? null : 'Elige una opción'),
+  entidadNacimiento: (d) => obligatorio(d.entidadNacimiento, 'Elige dónde naciste'),
   nacionalidadId: (d) => obligatorio(d.nacionalidadId, 'Elige tu nacionalidad'),
   estadoCivil: (d) => obligatorio(d.estadoCivil, 'Elige tu estado civil'),
+  curp: (d) => validarCurp(d),
+  rfc: (d) => validarRfc(d),
   correoElectronico: (d) => validarCorreo(d.correoElectronico),
-  password: (d) => (d.password ? longitud(d.password, LIMITES.password, 'carácter') : 'Escribe una contraseña'),
+  password: (d) => validarPassword(d.password),
   confirmarPassword: (d) => (d.confirmarPassword === d.password ? null : 'Las contraseñas no coinciden'),
-  telefonoMovil: (d) => digitosExactos(d.telefonoMovil, 10),
-  telefonoAlternativo: (d) => digitosExactos(d.telefonoAlternativo, 10, true),
+  telefonoMovil: (d) => validarTelefono(d.telefonoMovil),
+  telefonoAlternativo: (d) => validarTelefono(d.telefonoAlternativo, true),
   ocupacionId: (d) => obligatorio(d.ocupacionId, 'Elige tu ocupación'),
   empresa: (d) => obligatorio(d.empresa, 'Escribe la empresa donde trabajas'),
   rangoIngresoId: (d) => obligatorio(d.rangoIngresoId, 'Elige tu rango de ingreso'),
-  calle: (d) => (d.calle.trim() ? longitud(d.calle.trim(), LIMITES.calle, 'carácter') : 'Escribe la calle'),
-  numeroExterior: (d) => obligatorio(d.numeroExterior, 'Obligatorio'),
-  numeroInterior: () => null,
-  colonia: (d, c) => validarColonia(d.colonia, c.colonias),
-  municipio: (d) => obligatorio(d.municipio, 'Escribe el municipio o alcaldía'),
-  estado: (d) => obligatorio(d.estado, 'Escribe el estado'),
-  codigoPostal: (d) => validarCodigoPostal(d.codigoPostal),
-  pais: (d) => obligatorio(d.pais, 'Escribe el país'),
 }
 
 const completar = (c: ContextoRegistro): Required<ContextoRegistro> => ({
@@ -206,6 +240,17 @@ export const validarRegistro = (d: DatosRegistro, contexto: ContextoRegistro = {
   return e
 }
 
+/** Solo el domicilio (el perfil lo edita por separado). */
+export const validarDomicilio = (d: DatosDomicilio, colonias: string[] | null): Errores => {
+  const c = completar({ colonias })
+  const e: Errores = {}
+  for (const campo of Object.keys(REGLAS_DOMICILIO) as CampoDomicilio[]) {
+    const mensaje = REGLAS_DOMICILIO[campo](d, c)
+    if (mensaje) e[campo] = mensaje
+  }
+  return e
+}
+
 /** Como lo compara el backend: sin acentos, mayusculas ni espacios de sobra. */
 export const normalizar = (texto: string): string =>
   texto.normalize('NFD').replace(/\p{M}/gu, '').trim().replace(/\s+/g, ' ').toLowerCase()
@@ -215,6 +260,18 @@ export const esMexico = (pais: string): boolean =>
   ['mexico', 'estados unidos mexicanos', 'mx'].includes(normalizar(pais))
 
 const opcional = (v: string) => (v.trim() ? v.trim() : null)
+
+/** El domicilio como lo esperan POST /clientes y PUT /perfil/domicilio. */
+export const cuerpoDomicilio = (d: DatosDomicilio) => ({
+  calle: d.calle.trim(),
+  numeroExterior: d.numeroExterior.trim(),
+  numeroInterior: opcional(d.numeroInterior),
+  colonia: d.colonia.trim(),
+  municipio: d.municipio.trim(),
+  estado: d.estado.trim(),
+  codigoPostal: d.codigoPostal,
+  pais: d.pais.trim(),
+})
 
 /** El cuerpo que espera POST /clientes. */
 export const cuerpoRegistro = (d: DatosRegistro) => ({
@@ -235,14 +292,5 @@ export const cuerpoRegistro = (d: DatosRegistro) => ({
   ocupacionId: Number(d.ocupacionId),
   empresa: d.empresa.trim(),
   rangoIngresoId: Number(d.rangoIngresoId),
-  domicilio: {
-    calle: d.calle.trim(),
-    numeroExterior: d.numeroExterior.trim(),
-    numeroInterior: opcional(d.numeroInterior),
-    colonia: d.colonia.trim(),
-    municipio: d.municipio.trim(),
-    estado: d.estado.trim(),
-    codigoPostal: d.codigoPostal,
-    pais: d.pais.trim(),
-  },
+  domicilio: cuerpoDomicilio(d),
 })

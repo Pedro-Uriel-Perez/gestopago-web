@@ -1,6 +1,7 @@
 import {
   leerCliente,
   leerCodigoPostal,
+  leerPasoLogin,
   leerPago,
   leerProducto,
   leerReferencia,
@@ -15,6 +16,7 @@ import {
   type Movimiento,
   type Nacionalidad,
   type Ocupacion,
+  type PasoLogin,
   type Pago,
   type Producto,
   type RangoIngreso,
@@ -29,11 +31,25 @@ type Json = Record<string, unknown>
 export const api = {
   // ---- Sesion ----
 
-  /** dispositivo WEB: el backend mantiene una sesion por dispositivo (web y movil a la vez). */
-  async iniciarSesion(correoElectronico: string, password: string) {
-    const json = await peticion<{ jwt: string }>('/login', {
+  /**
+   * Paso 1: correo y contrasena (dispositivo WEB). Regresa que falta: el
+   * codigo de la app o, la primera vez, conectar la app con el QR.
+   */
+  async iniciarSesion(correoElectronico: string, password: string): Promise<PasoLogin> {
+    return leerPasoLogin(
+      await peticion<Json>('/login', {
+        metodo: 'POST',
+        cuerpo: { correoElectronico, password, dispositivo: 'WEB' },
+        conToken: false,
+      }),
+    )
+  },
+
+  /** Paso 2: el codigo de 6 digitos de la app de autenticacion. Abre la sesion. */
+  async completarInicioSesion(tokenTemporal: string, codigo: string) {
+    const json = await peticion<{ jwt: string }>('/login/2fa', {
       metodo: 'POST',
-      cuerpo: { correoElectronico, password, dispositivo: 'WEB' },
+      cuerpo: { tokenTemporal, codigo },
       conToken: false,
     })
     sesion.iniciar(json.jwt)
@@ -83,9 +99,41 @@ export const api = {
     )
   },
 
-  /** Revisa que el dominio del correo exista y reciba correos. */
+  /** Revisa que el correo no este registrado y que su dominio exista. */
   async verificarCorreo(correo: string): Promise<CorreoVerificado> {
     return peticion<CorreoVerificado>('/validaciones/correo', { metodo: 'POST', cuerpo: { correo }, conToken: false })
+  },
+
+  /** Revisa que la CURP no este registrada. */
+  async verificarCurp(valor: string): Promise<CorreoVerificado> {
+    return peticion<CorreoVerificado>('/validaciones/curp', { metodo: 'POST', cuerpo: { valor }, conToken: false })
+  },
+
+  /** Revisa que el RFC no este registrado. */
+  async verificarRfc(valor: string): Promise<CorreoVerificado> {
+    return peticion<CorreoVerificado>('/validaciones/rfc', { metodo: 'POST', cuerpo: { valor }, conToken: false })
+  },
+
+  // ---- Perfil (siempre el del cliente de la sesion) ----
+
+  async actualizarDomicilio(domicilio: Json): Promise<Cliente> {
+    return leerCliente(await peticion<Json>('/perfil/domicilio', { metodo: 'PUT', cuerpo: domicilio }))
+  },
+
+  async actualizarEmpleo(empleo: { ocupacionId: number; empresa: string; rangoIngresoId: number }): Promise<Cliente> {
+    return leerCliente(await peticion<Json>('/perfil/empleo', { metodo: 'PUT', cuerpo: empleo }))
+  },
+
+  async actualizarContacto(contacto: { telefonoMovil: string; telefonoAlternativo: string | null }): Promise<Cliente> {
+    return leerCliente(await peticion<Json>('/perfil/contacto', { metodo: 'PUT', cuerpo: contacto }))
+  },
+
+  async cambiarCorreo(correoElectronico: string, codigo: string): Promise<Cliente> {
+    return leerCliente(await peticion<Json>('/perfil/correo', { metodo: 'PUT', cuerpo: { correoElectronico, codigo } }))
+  },
+
+  async cambiarPassword(passwordActual: string, passwordNueva: string, codigo: string) {
+    await peticion('/perfil/password', { metodo: 'PUT', cuerpo: { passwordActual, passwordNueva, codigo } })
   },
 
   // ---- Cuenta ----
@@ -94,9 +142,6 @@ export const api = {
     return movimientosConImportes(await peticion<Json[]>(`/cuentas/${numeroCuenta}/saldos`))
   },
 
-  async depositar(numeroCuenta: string, monto: number) {
-    await peticion('/cuentas/depositos', { metodo: 'POST', cuerpo: { numeroCuenta, monto } })
-  },
 
   // ---- Catalogo ----
 
@@ -126,7 +171,7 @@ export const api = {
     return json.operacionId
   },
 
-  /** Paso 2: confirma con el PIN. Exitoso, rechazado (200) o pendiente (202), siempre con comprobante. */
+  /** Paso 2: confirma con el codigo de la app. Exitoso, rechazado (200) o pendiente (202), con comprobante. */
   async confirmarCompra(operacionId: string, pin: string): Promise<CompraResultado> {
     return leerResultado(
       await peticion<Json>('/compras/confirmar', {

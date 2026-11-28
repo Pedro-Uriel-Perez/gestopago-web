@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { ApiError } from '../api/cliente'
 import { api } from '../api/servicios'
-import type { CodigoPostalInfo, Nacionalidad, Ocupacion, RangoIngreso } from '../modelos'
+import type { CodigoPostalInfo, CorreoVerificado, Nacionalidad, Ocupacion, RangoIngreso } from '../modelos'
 
 export interface CatalogosRegistro {
   nacionalidades: Nacionalidad[]
@@ -64,24 +64,27 @@ export function useCodigoPostal() {
 }
 
 /**
- * Revisa con el backend que el dominio del correo exista (al salir del
- * campo). Sin conexion no se marca nada: el backend lo revisa otra vez al
- * registrar.
+ * Revisa un dato con el backend (correo, CURP o RFC: que no este registrado y,
+ * el correo, que su dominio exista). Sin conexion no se marca nada: el
+ * backend lo revisa otra vez al registrar.
  */
-export function useVerificacionCorreo() {
-  const [revisado, setRevisado] = useState<{ correo: string; mensaje: string | null } | null>(null)
+export function useVerificacionRemota(verificar: (valor: string) => Promise<CorreoVerificado>) {
+  const [revisado, setRevisado] = useState<{ valor: string; mensaje: string | null } | null>(null)
 
-  const verificar = useCallback(async (correo: string) => {
-    try {
-      const r = await api.verificarCorreo(correo)
-      setRevisado({ correo, mensaje: r.valido ? null : r.mensaje })
-    } catch {
-      setRevisado(null)
-    }
-  }, [])
+  const revisar = useCallback(
+    async (valor: string) => {
+      try {
+        const r = await verificar(valor)
+        setRevisado({ valor, mensaje: r.valido ? null : r.mensaje })
+      } catch {
+        setRevisado(null)
+      }
+    },
+    [verificar],
+  )
 
-  const errorPara = (correo: string): string | null =>
-    revisado !== null && revisado.correo === correo ? revisado.mensaje : null
+  const errorPara = (valor: string): string | null =>
+    revisado !== null && revisado.valor === valor ? revisado.mensaje : null
 
-  return { verificar, errorPara }
+  return { revisar, errorPara }
 }

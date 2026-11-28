@@ -18,7 +18,7 @@ export interface DatosResultado {
   monto: number
 }
 
-/** Paso 2: el cliente escribe el PIN que le llego por correo. */
+/** Paso 2: el cliente confirma el pago con el codigo de su app de autenticacion. */
 export default function Pin() {
   const datos = useLocation().state as DatosPin | null
   const navegar = useNavigate()
@@ -58,7 +58,7 @@ export default function Pin() {
         // como respuesta normal, con su comprobante.
         mostrarResultado(resultadoRechazado(error.message))
       } else {
-        // PIN incorrecto, operacion vencida, etc.: se queda aqui para corregir.
+        // Codigo incorrecto, operacion vencida, etc.: se queda aqui para corregir.
         mostrarError(error)
       }
     } finally {
@@ -81,15 +81,15 @@ export default function Pin() {
       </div>
       <form className="pila" onSubmit={confirmar} noValidate>
         <div>
-          <h2>Confirma con tu PIN</h2>
+          <h2>Confirma con tu app de autenticación</h2>
           <p className={vencido ? 'error-texto' : 'suave'}>
             {vencido
-              ? 'El PIN venció. Regresa e inicia la compra de nuevo.'
-              : `Lo enviamos a tu correo · vence en ${minutos}:${segundos}`}
+              ? 'La operación venció. Regresa e inicia la compra de nuevo.'
+              : `Escribe el código de GestoPago que muestra tu app · la operación vence en ${minutos}:${segundos}`}
           </p>
         </div>
         <div className="campo">
-          <label htmlFor="pin">PIN de 6 dígitos</label>
+          <label htmlFor="pin">Código de 6 dígitos</label>
           <input
             id="pin"
             className="pin-input"

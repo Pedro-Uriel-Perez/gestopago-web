@@ -1,12 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect } from 'react'
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { sesion } from '../api/cliente'
 import { api } from '../api/servicios'
 import { REVISAR_SESIONES_MS } from '../config'
-import { fechaCorta } from '../formato'
-import { iniciadasDespuesDeLaMia, nombreDispositivo, type SesionActiva } from '../modelos'
 import { Marca } from './Comunes'
-import { Dialogo } from './Dialogo'
 import { IconoHistorial, IconoInicio, IconoPagar, IconoPerfil } from './Iconos'
 
 const SECCIONES = [
@@ -46,64 +43,28 @@ export const EstructuraConSesion = () => {
           </NavLink>
         ))}
       </nav>
-      <AlertaOtroDispositivo />
+      <VigilanteDeSesion />
     </div>
   )
 }
 
 /**
- * Consulta las sesiones activas cada pocos segundos y avisa (una vez por
- * sesion) cuando aparece una en otro dispositivo abierta despues de esta. El
- * backend no cuenta esta consulta como actividad del usuario.
+ * Solo puede haber una sesion a la vez: si se inicia sesion en otro
+ * dispositivo, esta se cierra. Se consulta cada pocos segundos para enterarse
+ * aunque el cliente no este haciendo nada; la respuesta 401 trae el motivo y
+ * el aviso comun (ProveedorAvisos) regresa al login mostrandolo. El backend
+ * no cuenta esta consulta como actividad del usuario.
  */
-const AlertaOtroDispositivo = () => {
-  const [nueva, setNueva] = useState<SesionActiva | null>(null)
-  const yaAvisadas = useRef(new Set<string>())
-
+const VigilanteDeSesion = () => {
   useEffect(() => {
-    let revisando = false
-    const revisar = async () => {
-      if (revisando || !sesion.token) return
-      revisando = true
-      try {
-        const nuevas = iniciadasDespuesDeLaMia(await api.obtenerSesiones()).filter((s) => {
-          const clave = `${s.dispositivo}|${s.fechaInicio?.toISOString()}`
-          if (yaAvisadas.current.has(clave)) return false
-          yaAvisadas.current.add(clave)
-          return true
+    const intervalo = window.setInterval(() => {
+      if (sesion.token) {
+        api.obtenerSesiones().catch(() => {
+          // 401: ya lo atiende ProveedorAvisos. Otro error (sin conexion): se reintenta despues.
         })
-        if (nuevas.length > 0) setNueva(nuevas[0])
-      } catch {
-        // Error pasajero o sin conexion: se reintenta en la siguiente vuelta.
-      } finally {
-        revisando = false
       }
-    }
-    const intervalo = window.setInterval(revisar, REVISAR_SESIONES_MS)
+    }, REVISAR_SESIONES_MS)
     return () => window.clearInterval(intervalo)
   }, [])
-
-  const cuando = nueva ? fechaCorta(nueva.fechaInicio) : ''
-  return (
-    <Dialogo
-      abierto={nueva !== null}
-      titulo="Nuevo inicio de sesión"
-      alCerrar={() => setNueva(null)}
-      acciones={
-        <button type="button" className="boton boton-primario" onClick={() => setNueva(null)}>
-          Entendido
-        </button>
-      }
-    >
-      {nueva && (
-        <div className="pila-chica">
-          <p>
-            Se inició sesión en tu cuenta desde <strong>{nombreDispositivo(nueva.dispositivo)}</strong>
-            {cuando && ` (${cuando})`}.
-          </p>
-          <p className="suave">Tu sesión en este dispositivo sigue activa. Si no fuiste tú, cambia tu contraseña.</p>
-        </div>
-      )}
-    </Dialogo>
-  )
+  return null
 }
